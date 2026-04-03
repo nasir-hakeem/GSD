@@ -65,9 +65,11 @@ export class ContextEngine {
   private readonly planningDir: string;
   private readonly logger?: GSDLogger;
 
-  constructor(projectDir: string, logger?: GSDLogger) {
-    this.planningDir = join(projectDir, '.planning');
-    this.logger = logger;
+  constructor(projectDir: string, opts?: { workstream?: string; logger?: GSDLogger }) {
+    this.planningDir = opts?.workstream
+      ? join(projectDir, '.planning', 'workstreams', opts.workstream)
+      : join(projectDir, '.planning');
+    this.logger = opts?.logger;
   }
 
   /**
