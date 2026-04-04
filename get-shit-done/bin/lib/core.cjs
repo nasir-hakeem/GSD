@@ -365,7 +365,47 @@ function loadConfig(cwd) {
       response_language: get('response_language') || null,
     };
   } catch {
-    return defaults;
+    // No project config — check ~/.gsd/defaults.json as intermediate fallback.
+    // This ensures pre-project commands (e.g., map-codebase) respect user globals.
+    const globalDefaultsPath = path.join(os.homedir(), '.gsd', 'defaults.json');
+    let userDefaults = {};
+    try {
+      if (fs.existsSync(globalDefaultsPath)) {
+        userDefaults = JSON.parse(fs.readFileSync(globalDefaultsPath, 'utf-8'));
+        // Migrate deprecated "depth" key to "granularity"
+        if ('depth' in userDefaults && !('granularity' in userDefaults)) {
+          const depthToGranularity = { quick: 'coarse', standard: 'standard', comprehensive: 'fine' };
+          userDefaults.granularity = depthToGranularity[userDefaults.depth] || userDefaults.depth;
+          delete userDefaults.depth;
+          try { fs.writeFileSync(globalDefaultsPath, JSON.stringify(userDefaults, null, 2), 'utf-8'); } catch { /* intentionally empty */ }
+        }
+      }
+    } catch {
+      // Ignore malformed global defaults
+    }
+
+    // Flatten nested defaults.json keys (git.*, workflow.*) to top-level,
+    // matching how the try block's get() helper resolves both formats.
+    const flat = { ...defaults };
+    for (const [key, val] of Object.entries(userDefaults)) {
+      if (key === 'git' || key === 'workflow') {
+        // Nested section — merge each sub-key, mapping workflow.plan_check → plan_checker
+        if (val && typeof val === 'object') {
+          for (const [subKey, subVal] of Object.entries(val)) {
+            const mapped = (key === 'workflow' && subKey === 'plan_check') ? 'plan_checker' : subKey;
+            if (mapped in flat) flat[mapped] = subVal;
+          }
+        }
+      } else if (key in flat) {
+        flat[key] = val;
+      }
+    }
+    // Include keys that aren't in the hardcoded defaults but loadConfig() returns
+    flat.model_overrides = userDefaults.model_overrides || null;
+    flat.agent_skills = userDefaults.agent_skills || {};
+    flat.manager = userDefaults.manager || {};
+    flat.response_language = userDefaults.response_language || null;
+    return flat;
   }
 }
 
